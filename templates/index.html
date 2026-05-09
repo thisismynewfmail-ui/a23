@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SECTION 9 // ARCHIVE TERMINAL</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@500;700&family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
+</head>
+<body>
+
+<!-- ===================== ANIMATED BACKGROUND ===================== -->
+<div class="bg-grid"></div>
+<svg class="bg-circuit" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">
+  <defs>
+    <pattern id="hexpat" x="0" y="0" width="80" height="92.4" patternUnits="userSpaceOnUse">
+      <polygon points="40,2 78,24 78,68 40,90 2,68 2,24"
+               fill="none" stroke="rgba(0,212,255,0.12)" stroke-width="0.7"/>
+    </pattern>
+    <linearGradient id="scanGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="rgba(0,212,255,0)"/>
+      <stop offset="50%" stop-color="rgba(0,212,255,0.55)"/>
+      <stop offset="100%" stop-color="rgba(0,212,255,0)"/>
+    </linearGradient>
+  </defs>
+  <rect width="1600" height="900" fill="url(#hexpat)"/>
+  <g class="bg-orbits">
+    <circle cx="1200" cy="180" r="120" fill="none" stroke="rgba(0,212,255,0.25)" stroke-width="1" stroke-dasharray="3 6"/>
+    <circle cx="1200" cy="180" r="170" fill="none" stroke="rgba(0,212,255,0.18)" stroke-width="1" stroke-dasharray="1 8"/>
+    <circle cx="1200" cy="180" r="220" fill="none" stroke="rgba(0,212,255,0.12)" stroke-width="1"/>
+  </g>
+  <line class="bg-scanline" x1="0" y1="0" x2="1600" y2="0" stroke="url(#scanGrad)" stroke-width="2"/>
+</svg>
+<div class="bg-noise"></div>
+
+<!-- ===================== KANA STREAMS ===================== -->
+<div class="kana-stream kana-stream--left" aria-hidden="true"></div>
+<div class="kana-stream kana-stream--right" aria-hidden="true"></div>
+
+<!-- ===================== TOP BAR ===================== -->
+<header class="topbar">
+  <div class="topbar__brand">
+    <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+      <polygon points="32,4 58,18 58,46 32,60 6,46 6,18" fill="none" stroke="currentColor" stroke-width="2"/>
+      <polygon points="32,14 49,23 49,41 32,50 15,41 15,23" fill="none" stroke="currentColor" stroke-width="1"/>
+      <circle cx="32" cy="32" r="3" fill="currentColor"/>
+      <line x1="32" y1="14" x2="32" y2="22" stroke="currentColor" stroke-width="1"/>
+      <line x1="32" y1="42" x2="32" y2="50" stroke="currentColor" stroke-width="1"/>
+      <line x1="15" y1="32" x2="23" y2="32" stroke="currentColor" stroke-width="1"/>
+      <line x1="41" y1="32" x2="49" y2="32" stroke="currentColor" stroke-width="1"/>
+    </svg>
+    <div class="brand-text">
+      <div class="brand-text__primary">公安9課 <span>SECTION 9</span></div>
+      <div class="brand-text__secondary">PUBLIC SECURITY ARCHIVE TERMINAL <span>// v1.0</span></div>
+    </div>
+  </div>
+  <div class="topbar__center">
+    <div class="vitals" id="vitals">
+      <div class="vital"><span class="vital__k">CORE</span><span class="vital__v" id="vital-core">ONLINE</span></div>
+      <div class="vital"><span class="vital__k">LINK</span><span class="vital__v" id="vital-link">--</span></div>
+      <div class="vital"><span class="vital__k">OPS</span><span class="vital__v" id="vital-ops">0</span></div>
+      <div class="vital"><span class="vital__k">PAGES</span><span class="vital__v" id="vital-pages">0</span></div>
+      <div class="vital"><span class="vital__k">IMG</span><span class="vital__v" id="vital-img">0</span></div>
+    </div>
+  </div>
+  <div class="topbar__time">
+    <div class="time__date" id="time-date">----.--.--</div>
+    <div class="time__clock" id="time-clock">--:--:--</div>
+    <div class="time__zone">UTC<span id="time-zone">+00</span></div>
+  </div>
+</header>
+
+<!-- ===================== STAGE ===================== -->
+<main class="stage">
+
+  <!-- LEFT PANEL: ARCHIVED THREADS -->
+  <section class="panel panel--threads">
+    <header class="panel__header">
+      <span class="panel__corner panel__corner--tl"></span>
+      <span class="panel__corner panel__corner--tr"></span>
+      <h2>ARCHIVED THREADS</h2>
+      <div class="panel__sub">アーカイブ // 過去の作戦</div>
+    </header>
+    <div class="threads__filter">
+      <input id="threads-filter" type="search" placeholder="// FILTER OPERATION DESIGNATION" autocomplete="off">
+    </div>
+    <ol class="threads-list" id="threads-list" aria-live="polite">
+      <li class="threads-empty">// AWAITING DEPLOYMENT //</li>
+    </ol>
+    <footer class="panel__footer">
+      <span id="threads-count">0 OPERATIONS LOGGED</span>
+      <span class="dot dot--ok"></span>
+    </footer>
+  </section>
+
+  <!-- CENTER PANEL: DEPLOY GHOST + LIVE FEED -->
+  <section class="panel panel--center">
+    <header class="panel__header">
+      <span class="panel__corner panel__corner--tl"></span>
+      <span class="panel__corner panel__corner--tr"></span>
+      <h2 class="glitch" data-text="DEPLOY GHOST">DEPLOY GHOST</h2>
+      <div class="panel__sub">電脳ダイブ // ターゲット指定</div>
+    </header>
+
+    <div class="deploy">
+      <label class="field">
+        <span class="field__k">TARGET VECTOR <i>// fandom URL</i></span>
+        <span class="field__input">
+          <span class="field__prefix">URL ▶</span>
+          <input id="in-url" type="url" autocomplete="off" spellcheck="false"
+                 placeholder="https://ghostintheshell.fandom.com/wiki/Ghost_in_the_Shell">
+        </span>
+      </label>
+      <label class="field">
+        <span class="field__k">OPERATION DESIGNATION <i>// optional override</i></span>
+        <span class="field__input">
+          <span class="field__prefix">ID  ▶</span>
+          <input id="in-slug" type="text" autocomplete="off" spellcheck="false"
+                 placeholder="auto from URL">
+        </span>
+      </label>
+
+      <div class="dive-params">
+        <h3>DIVE PARAMETERS</h3>
+        <div class="param-grid">
+          <label class="param">
+            <span class="param__k">RHYTHM</span>
+            <input id="p-delay" type="number" min="0" step="0.1" value="1.5">
+            <span class="param__u">sec</span>
+            <span class="param__hint">delay between requests</span>
+          </label>
+          <label class="param">
+            <span class="param__k">JITTER</span>
+            <input id="p-jitter" type="number" min="0" step="0.1" value="0.7">
+            <span class="param__u">sec</span>
+            <span class="param__hint">randomization to avoid blocking</span>
+          </label>
+          <label class="param">
+            <span class="param__k">TIMEOUT</span>
+            <input id="p-timeout" type="number" min="5" step="1" value="25">
+            <span class="param__u">sec</span>
+            <span class="param__hint">per-request limit</span>
+          </label>
+          <label class="param">
+            <span class="param__k">RETRIES</span>
+            <input id="p-retries" type="number" min="0" step="1" value="4">
+            <span class="param__u">x</span>
+            <span class="param__hint">exponential backoff</span>
+          </label>
+          <label class="param">
+            <span class="param__k">CEILING</span>
+            <input id="p-max" type="number" min="0" step="1" value="0">
+            <span class="param__u">pg</span>
+            <span class="param__hint">0 = unlimited</span>
+          </label>
+          <label class="param param--toggle">
+            <span class="param__k">CATEGORIES</span>
+            <button type="button" id="p-cats" class="toggle on" aria-pressed="true"></button>
+            <span class="param__hint">follow Category: pages</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="deploy__actions">
+        <button class="btn btn--primary" id="btn-deploy">
+          <span class="btn__bracket">[</span>
+          <span class="btn__label">INITIATE DIVE</span>
+          <span class="btn__bracket">]</span>
+        </button>
+        <button class="btn btn--ghost" id="btn-clear">CLEAR</button>
+      </div>
+    </div>
+
+    <!-- LIVE FEED -->
+    <div class="live">
+      <header class="live__header">
+        <h3>LIVE FEED <span class="dot dot--pulse" id="live-dot"></span></h3>
+        <select id="live-select" class="live__select" aria-label="thread"></select>
+        <div class="live__controls">
+          <button class="btn btn--mini" id="btn-pause" disabled>PAUSE</button>
+          <button class="btn btn--mini" id="btn-resume" disabled>RESUME</button>
+          <button class="btn btn--mini btn--danger" id="btn-stop" disabled>TERMINATE</button>
+          <a class="btn btn--mini btn--link" id="btn-view" target="_blank">▸ ACCESS</a>
+        </div>
+      </header>
+
+      <div class="live__progress">
+        <div class="bracket-bar" id="prog-bar">
+          <span class="bracket-bar__bracket">[</span>
+          <span class="bracket-bar__track"><span class="bracket-bar__fill" id="prog-fill"></span></span>
+          <span class="bracket-bar__bracket">]</span>
+          <span class="bracket-bar__pct" id="prog-pct">--%</span>
+        </div>
+        <div class="prog-stats">
+          <span>Q:<b id="prog-queue">0</b></span>
+          <span>OK:<b id="prog-done">0</b></span>
+          <span>ERR:<b id="prog-err">0</b></span>
+          <span>IMG:<b id="prog-img">0</b></span>
+          <span>STATUS:<b id="prog-status">IDLE</b></span>
+        </div>
+      </div>
+
+      <div class="live__log" id="live-log" aria-live="polite">
+        <div class="log-line log-line--meta">// awaiting trace ...</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- RIGHT PANEL: PARAMETER MATRIX + SCAN -->
+  <section class="panel panel--matrix">
+    <header class="panel__header">
+      <span class="panel__corner panel__corner--tl"></span>
+      <span class="panel__corner panel__corner--tr"></span>
+      <h2>PARAMETER MATRIX</h2>
+      <div class="panel__sub">設定 // 環境構成</div>
+    </header>
+
+    <div class="matrix">
+      <h3>ARCHIVE BRANDING</h3>
+      <label class="field">
+        <span class="field__k">HEADER</span>
+        <span class="field__input">
+          <input id="cfg-title" type="text" placeholder="SECTION 9 // PUBLIC SECURITY ARCHIVE">
+        </span>
+      </label>
+      <label class="field">
+        <span class="field__k">SUBTITLE</span>
+        <span class="field__input">
+          <input id="cfg-sub" type="text" placeholder="OFFLINE INTEL // RESTRICTED ACCESS">
+        </span>
+      </label>
+      <label class="field">
+        <span class="field__k">FOOTER</span>
+        <span class="field__input">
+          <input id="cfg-footer" type="text" placeholder="Archived by WikiSaver">
+        </span>
+      </label>
+      <label class="field field--row">
+        <span class="field__k">ACCENT</span>
+        <span class="field__input">
+          <input id="cfg-accent" type="color" value="#00d4ff">
+          <span id="cfg-accent-hex" class="field__hint">#00d4ff</span>
+        </span>
+      </label>
+
+      <h3>NETWORK BROADCAST</h3>
+      <label class="field field--row">
+        <span class="field__k">PORT</span>
+        <span class="field__input">
+          <input id="cfg-port" type="number" min="1" max="65535" value="8765">
+        </span>
+      </label>
+      <label class="field field--row">
+        <span class="field__k">EXPOSE TO LAN</span>
+        <button type="button" id="cfg-lan" class="toggle" aria-pressed="false"></button>
+      </label>
+      <label class="field field--row">
+        <span class="field__k">AUTO-OPEN BROWSER</span>
+        <button type="button" id="cfg-open" class="toggle on" aria-pressed="true"></button>
+      </label>
+      <div class="lan-hint" id="lan-hint" hidden>
+        <span class="dot dot--warn"></span>
+        ⚠ Restart required to change network binding.
+        <div id="lan-url" class="lan-url"></div>
+      </div>
+
+      <button class="btn btn--full" id="btn-save-cfg">▣ COMMIT MATRIX</button>
+    </div>
+
+    <div class="scan">
+      <h3>SIGNAL SCAN</h3>
+      <svg class="radar" viewBox="0 0 200 200" aria-hidden="true">
+        <defs>
+          <radialGradient id="radarGrad" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="rgba(0,212,255,0.25)"/>
+            <stop offset="60%" stop-color="rgba(0,212,255,0.05)"/>
+            <stop offset="100%" stop-color="rgba(0,212,255,0)"/>
+          </radialGradient>
+          <linearGradient id="sweepGrad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="rgba(0,212,255,0)"/>
+            <stop offset="100%" stop-color="rgba(0,212,255,0.85)"/>
+          </linearGradient>
+        </defs>
+        <circle cx="100" cy="100" r="95" fill="url(#radarGrad)" stroke="rgba(0,212,255,0.4)" stroke-width="1"/>
+        <circle cx="100" cy="100" r="65" fill="none" stroke="rgba(0,212,255,0.25)" stroke-width="1"/>
+        <circle cx="100" cy="100" r="35" fill="none" stroke="rgba(0,212,255,0.25)" stroke-width="1"/>
+        <line x1="5" y1="100" x2="195" y2="100" stroke="rgba(0,212,255,0.25)" stroke-width="0.5"/>
+        <line x1="100" y1="5" x2="100" y2="195" stroke="rgba(0,212,255,0.25)" stroke-width="0.5"/>
+        <g class="radar-sweep">
+          <path d="M100,100 L100,5 A95,95 0 0,1 195,100 Z" fill="url(#sweepGrad)" opacity="0.6"/>
+        </g>
+        <g id="radar-blips"></g>
+      </svg>
+      <div class="scan__legend">
+        <span><i class="dot dot--ok"></i> ACTIVE</span>
+        <span><i class="dot dot--idle"></i> ARCHIVED</span>
+        <span><i class="dot dot--err"></i> FAULT</span>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- ===================== BOTTOM TICKER ===================== -->
+<footer class="ticker">
+  <div class="ticker__inner" id="ticker">
+    SYSTEM NOMINAL // STAND-ALONE COMPLEX // GHOST DRIVE READY //
+    THINK FOR YOURSELF, MEAT // DATA INTEGRITY 100% //
+    NET IS VAST AND INFINITE //
+  </div>
+</footer>
+
+<!-- ===================== TOAST ===================== -->
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<!-- ===================== MODAL: CONFIRM ===================== -->
+<div class="modal" id="modal" hidden>
+  <div class="modal__panel">
+    <header><h3 id="modal-title">CONFIRM</h3></header>
+    <div class="modal__body" id="modal-body">are you sure?</div>
+    <footer>
+      <button class="btn btn--ghost" id="modal-cancel">ABORT</button>
+      <button class="btn btn--danger" id="modal-confirm">EXECUTE</button>
+    </footer>
+  </div>
+</div>
+
+<script src="/static/app.js" defer></script>
+</body>
+</html>

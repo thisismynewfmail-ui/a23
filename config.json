@@ -1,0 +1,31 @@
+{
+  "branding": {
+    "header_title": "SECTION 9 // PUBLIC SECURITY ARCHIVE",
+    "header_subtitle": "OFFLINE Archive",
+    "footer_text": "Archived by WikiSaver \u2022 Haimatsu Research",
+    "accent_color": "#00d4ff"
+  },
+  "crawler": {
+    "delay_seconds": 21,
+    "delay_jitter": 0.7,
+    "request_timeout": 25,
+    "max_retries": 4,
+    "max_pages": 0,
+    "respect_robots": false,
+    "max_image_bytes": 8388608,
+    "follow_categories": true,
+    "concurrent_workers": 1
+  },
+  "network": {
+    "host": "127.0.0.1",
+    "port": 8765,
+    "open_browser": true,
+    "expose_to_lan": false
+  },
+  "user_agents": [
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_4) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15",
+    "Mozilla/5.0 (X11; Linux x86_64; rv:124.0) Gecko/20100101 Firefox/124.0",
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1"
+  ]
+}
