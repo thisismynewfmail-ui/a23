@@ -1,0 +1,11 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# WikiSaver runtime artifacts
+projects/
+wikisaver.log
+config.json.bak
