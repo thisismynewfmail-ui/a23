@@ -1091,3 +1091,162 @@ a:hover { text-shadow: 0 0 6px var(--accent); }
   padding: 10px 18px; display: flex; justify-content: flex-end; gap: 10px;
   border-top: 1px dashed var(--line);
 }
+
+/* ===========================================================================
+   TACHIKOMA-SCOPE HUD  (top-right corner reticle / spinning rings)
+   Reads as an idle "system online" indicator. Three concentric rings spin at
+   different rates and the inner crosshair pulses with the live-feed activity.
+   =========================================================================== */
+
+.hud-scope {
+  position: fixed;
+  right: 38px;
+  bottom: 70px;
+  width: 188px; height: 188px;
+  z-index: 6;
+  pointer-events: none;
+  opacity: 0.88;
+  filter: drop-shadow(0 0 12px rgba(0,212,255,0.30));
+}
+@media (max-width: 1300px) { .hud-scope { right: 18px; width: 150px; height: 150px; } }
+@media (max-width: 1024px) { .hud-scope { display: none; } }
+
+.hud-scope__outer    { transform-origin: 110px 110px; animation: hud-spin-cw  18s linear infinite; }
+.hud-scope__mid      { transform-origin: 110px 110px; animation: hud-spin-ccw 11s linear infinite; }
+.hud-scope__inner    { transform-origin: 110px 110px; animation: hud-spin-cw  6s  linear infinite; }
+.hud-scope__crosshair { animation: hud-cross-pulse 2.4s ease-in-out infinite; transform-origin: 110px 110px; }
+
+@keyframes hud-spin-cw   { to { transform: rotate(360deg); } }
+@keyframes hud-spin-ccw  { to { transform: rotate(-360deg); } }
+@keyframes hud-cross-pulse {
+  0%, 100% { opacity: 0.6; transform: scale(1); }
+  50%      { opacity: 1;   transform: scale(1.08); }
+}
+
+/* Background reticle (the second one inside .bg-organic) breathes slowly */
+.bg-reticle { transform-box: fill-box; transform-origin: center; animation: bg-reticle-spin 36s linear infinite; }
+@keyframes bg-reticle-spin { to { transform: translate(220px, 700px) rotate(360deg); } }
+
+/* ===========================================================================
+   PANEL HOVER DYNAMICS: each panel gets a faint cyan "scanned" highlight
+   that follows the cursor, reinforcing the dossier/HUD cross-over.
+   =========================================================================== */
+.panel { transition: box-shadow 220ms ease, border-color 220ms ease; }
+.panel:hover {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 28px rgba(0, 212, 255, 0.18),
+    inset 0 0 60px rgba(0, 8, 16, 0.55);
+}
+
+/* Subtle "data line" shimmer at the bottom of each panel header */
+.panel__header::after {
+  content: '';
+  position: absolute;
+  left: 8px; right: 8px;
+  bottom: -1px; height: 1px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  opacity: 0.45;
+  animation: panel-shimmer 4.6s ease-in-out infinite;
+}
+@keyframes panel-shimmer {
+  0%, 100% { opacity: 0.2; transform: scaleX(0.6); }
+  50%      { opacity: 0.75; transform: scaleX(1); }
+}
+
+/* ===========================================================================
+   THREAD-ITEM CYBER ACCENTS
+   - status chip glows
+   - hover spawns a moving scan line at the top
+   =========================================================================== */
+.thread-item {
+  overflow: hidden;
+}
+.thread-item:hover::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(120deg,
+    transparent 0,
+    rgba(0,212,255,0.0) 40%,
+    rgba(0,212,255,0.18) 50%,
+    rgba(0,212,255,0.0) 60%,
+    transparent 100%);
+  animation: thread-sheen 1.4s ease-out;
+}
+@keyframes thread-sheen {
+  from { transform: translateX(-100%); }
+  to   { transform: translateX(100%); }
+}
+
+/* ===========================================================================
+   DEPLOY BUTTON: pulse the glow when input is focused, signalling "ready"
+   =========================================================================== */
+.deploy:focus-within .btn--primary {
+  animation: deploy-ready 1.6s ease-in-out infinite;
+}
+@keyframes deploy-ready {
+  0%, 100% { box-shadow: 0 0 14px rgba(0,212,255,0.55), inset 0 0 0 1px rgba(0,255,208,0.3); }
+  50%      { box-shadow: 0 0 28px rgba(0,212,255,0.85), inset 0 0 0 1px rgba(0,255,208,0.55); }
+}
+
+/* ===========================================================================
+   RECRAWL button (mirrors the warm "tobacco" accent so it reads distinct
+   from RESUME)
+   =========================================================================== */
+[data-act="recrawl"] {
+  border-color: var(--accent-warm) !important;
+  color: var(--accent-warm) !important;
+}
+[data-act="recrawl"]:hover {
+  background: rgba(255,140,40,0.18) !important;
+  color: #fff !important;
+  box-shadow: 0 0 12px rgba(255,140,40,0.55);
+}
+
+/* ===========================================================================
+   RADAR: clickable blips
+   =========================================================================== */
+.radar-blip {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.radar-blip:hover {
+  fill: var(--accent-2);
+  filter: drop-shadow(0 0 8px var(--accent-2));
+}
+.radar-blip__halo {
+  fill: none;
+  stroke: rgba(0,212,255,0.45);
+  stroke-width: 0.6;
+  pointer-events: none;
+  animation: blip-halo 2.8s ease-out infinite;
+}
+@keyframes blip-halo {
+  from { r: 4;  opacity: 0.8; }
+  to   { r: 18; opacity: 0; }
+}
+
+/* ===========================================================================
+   FIELD INPUT: typewriter "caret bar" at end -- gives the input its
+   GITS-style "active probe" feel.
+   =========================================================================== */
+.field__input:focus-within::before { box-shadow: 0 0 6px var(--accent); }
+.field__input:focus-within::after { box-shadow: 0 0 6px var(--accent); }
+
+/* ===========================================================================
+   LOG LINE: each new line slides in from the left with a brief glow.
+   =========================================================================== */
+.log-line { animation: log-line-in 220ms ease-out; }
+@keyframes log-line-in {
+  from { opacity: 0; transform: translateX(-6px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+/* ===========================================================================
+   PARALLAX-LIKE FLOAT: the org spines and reticle drift slightly when the
+   mouse moves (driven by JS via CSS variables --mx --my)
+   =========================================================================== */
+.bg-organic { transform: translate(calc(var(--mx, 0) * -8px), calc(var(--my, 0) * -8px)); transition: transform 400ms ease-out; }
+.hud-scope  { transform: translate(calc(var(--mx, 0) * -14px), calc(var(--my, 0) * -14px)); transition: transform 400ms ease-out; }

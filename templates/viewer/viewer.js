@@ -27,11 +27,29 @@
     const path = window.location.pathname;
     const m = path.match(/^\/archive\/[^\/]+\/?(\w*)/);
     let tab = m ? m[1] : '';
-    if (!tab || tab === 'index') tab = 'index';
+    // Normalise: gallery / search / categories keep their own value;
+    // anything else (including page views and the bare archive root) shows
+    // the index tab as active.
     if (path.indexOf('/page/') !== -1) tab = 'index';
+    if (!tab) tab = 'index';
     document.querySelectorAll('.ws-frame__nav a[data-tab]').forEach(function (a) {
       if (a.dataset.tab === tab) a.classList.add('is-active');
     });
+  })();
+
+  // ----- cohesion polish: drift the organic background with the cursor -----
+  (function attachParallax() {
+    let pending = 0;
+    window.addEventListener('mousemove', function (e) {
+      if (pending) return;
+      pending = requestAnimationFrame(function () {
+        pending = 0;
+        const mx = (e.clientX / window.innerWidth - 0.5) * 2;
+        const my = (e.clientY / window.innerHeight - 0.5) * 2;
+        document.documentElement.style.setProperty('--mx', mx.toFixed(3));
+        document.documentElement.style.setProperty('--my', my.toFixed(3));
+      });
+    }, { passive: true });
   })();
 
   const sideEl = document.getElementById('ws-side');

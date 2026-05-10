@@ -119,6 +119,9 @@ body.ws-viewer::before {
   width: 100vw; height: 100vh;
   pointer-events: none;
   z-index: 0;
+  /* Drift slightly with the cursor (set via JS as --mx / --my) */
+  transform: translate(calc(var(--mx, 0) * -8px), calc(var(--my, 0) * -8px));
+  transition: transform 480ms ease-out;
 }
 
 @media (max-width: 980px) {
@@ -1304,3 +1307,153 @@ body.ws-viewer::before {
 
 /* Selection */
 ::selection { background: rgba(0, 212, 255, 0.35); color: var(--txt-strong); }
+
+/* ============================================================================
+   COHESION POLISH (v2)
+   - Animated cyan scan-line at the top of the article (HUD "intercept" feel)
+   - Image hover spawns a scanning sweep
+   - Gallery cells stagger in with a longer organic curve
+   - Sticky HUD scope in the bottom-right corner mirrors the launcher
+   ============================================================================ */
+
+/* Header scan accent: a thin moving line crosses the sticky frame header */
+.ws-frame__header {
+  overflow: hidden;
+}
+.ws-frame__header > .ws-brand,
+.ws-frame__header > .ws-stamp,
+.ws-frame__header > .ws-frame__nav { position: relative; z-index: 2; }
+.ws-frame__header::before {
+  /* override: stretch the cyan accent into a moving scan bar */
+  width: 120px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  animation: ws-header-scan 7s linear infinite;
+  z-index: 0;
+}
+@keyframes ws-header-scan {
+  0%   { transform: translateX(0); opacity: 0.65; }
+  50%  { transform: translateX(calc(100vw - 200px)); opacity: 1; }
+  100% { transform: translateX(0); opacity: 0.65; }
+}
+
+/* Top-of-article scan: a faint sweep falls from the title bottom into the
+   prose every few seconds, evoking the GiTS interface "scanning" idle. */
+.ws-main::before {
+  content: '';
+  position: absolute;
+  left: 0; right: 0;
+  top: 90px;
+  height: 60px;
+  pointer-events: none;
+  background: linear-gradient(180deg,
+              rgba(0,212,255,0.18) 0%,
+              rgba(0,212,255,0)   100%);
+  opacity: 0;
+  animation: ws-article-scan 9s ease-in-out infinite 2s;
+}
+@keyframes ws-article-scan {
+  0%   { opacity: 0; transform: translateY(-30px); }
+  20%  { opacity: 1; }
+  60%  { opacity: 0; transform: translateY(40vh); }
+  100% { opacity: 0; transform: translateY(40vh); }
+}
+
+/* Image hover: scan sweep across the image (cyan -> warm) */
+.ws-content figure,
+.ws-content .thumbinner,
+.ws-content .pi-image {
+  position: relative;
+  overflow: hidden;
+}
+.ws-content figure:hover::after,
+.ws-content .thumbinner:hover::after,
+.ws-content .pi-image:hover::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(120deg,
+              rgba(0,212,255,0)   30%,
+              rgba(0,212,255,0.35) 50%,
+              rgba(255,140,40,0.0) 70%);
+  pointer-events: none;
+  animation: ws-img-scan 0.9s ease-out forwards;
+}
+@keyframes ws-img-scan {
+  from { transform: translateX(-100%); }
+  to   { transform: translateX(100%); }
+}
+
+/* Sidebar list: subtle border-glow on focus-within for keyboard users */
+.ws-side__list:focus-within {
+  outline: none;
+  box-shadow: inset 0 0 0 1px rgba(0,212,255,0.18);
+}
+
+/* Sticky corner HUD scope -- mirrors the launcher's tachikoma reticle so
+   both halves of the app feel like the same interface. Hidden on small
+   screens to reclaim space. */
+.ws-hud-scope {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  width: 110px; height: 110px;
+  z-index: 12;
+  pointer-events: none;
+  opacity: 0.78;
+  filter: drop-shadow(0 0 10px rgba(0,212,255,0.35));
+}
+.ws-hud-scope__outer { transform-origin: 60px 60px; animation: ws-spin-cw  18s linear infinite; }
+.ws-hud-scope__mid   { transform-origin: 60px 60px; animation: ws-spin-ccw 11s linear infinite; }
+.ws-hud-scope__inner { transform-origin: 60px 60px; animation: ws-spin-cw  6s  linear infinite; }
+@keyframes ws-spin-cw  { to { transform: rotate(360deg); } }
+@keyframes ws-spin-ccw { to { transform: rotate(-360deg); } }
+@media (max-width: 980px) { .ws-hud-scope { display: none; } }
+
+/* Gallery cell stagger: each one fades + slides up with its own delay. JS
+   sets --d on insertion order so the grid resolves like a wave. */
+.ws-gallery__cell {
+  animation: ws-fade-in 380ms cubic-bezier(.2,.8,.2,1) backwards;
+  animation-delay: calc(var(--d, 0) * 35ms);
+}
+
+/* Gallery cell: subtle "scan sweep" on hover */
+.ws-gallery__cell::before,
+.ws-gallery__cell::after { z-index: 2; }
+.ws-gallery__cell:hover img {
+  filter: drop-shadow(0 0 14px rgba(0,212,255,0.55));
+  transform: scale(1.02);
+}
+.ws-gallery__cell img { transition: transform 220ms ease, filter 220ms ease; }
+
+.ws-gallery__cell.is-bad img {
+  filter: grayscale(1) brightness(0.4);
+}
+.ws-gallery__cell.is-bad::before {
+  content: '⚠';
+  position: absolute;
+  top: 6px; left: 8px;
+  color: var(--err);
+  font-size: 14px;
+  z-index: 3;
+}
+
+/* Lightbox image: gentle pan while open */
+.ws-lightbox:not([hidden]) img { animation: ws-lightbox-in 380ms cubic-bezier(.2,.8,.2,1); }
+@keyframes ws-lightbox-in {
+  from { opacity: 0; transform: scale(0.97); }
+  to   { opacity: 1; transform: scale(1);    }
+}
+
+/* Article tables: subtle "row highlight" follows the cursor's row only */
+.ws-content table tr { transition: background 120ms ease; }
+
+/* Tooltip-style "internal-link" indicator on archived anchors */
+.ws-content a[data-internal="1"] {
+  border-bottom-style: solid;
+  border-bottom-color: rgba(95, 227, 255, 0.55);
+}
+.ws-content a[data-internal="1"]:hover {
+  background: rgba(0, 212, 255, 0.08);
+  padding: 0 2px;
+  margin: 0 -2px;
+}

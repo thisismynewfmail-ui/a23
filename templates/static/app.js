@@ -261,6 +261,7 @@ function renderThread(p) {
   const queue = p.queue_size || 0;
   const total = seen + queue || 1;
   const pct = Math.round((seen / total) * 100);
+  const isCompleted = !isActive && (p.status === 'completed') && (queue === 0);
   li.innerHTML = `
     <div class="thread-item__bullet"></div>
     <div class="thread-item__name">${escapeHtml(p.slug)}</div>
@@ -276,7 +277,8 @@ function renderThread(p) {
       ${isActive
         ? '<button class="btn btn--mini" data-act="pause">PAUSE</button>'
           + '<button class="btn btn--mini btn--danger" data-act="stop">STOP</button>'
-        : '<button class="btn btn--mini" data-act="resume">RESUME</button>'}
+        : '<button class="btn btn--mini" data-act="resume">RESUME</button>'
+          + (isCompleted ? '<button class="btn btn--mini" data-act="recrawl">RECRAWL</button>' : '')}
       <a class="btn btn--mini btn--link" href="/archive/${encodeURIComponent(p.slug)}/" target="_blank">ACCESS</a>
       <button class="btn btn--mini btn--danger" data-act="delete">PURGE</button>
     </div>`;
@@ -301,8 +303,18 @@ function renderThread(p) {
           await jsonFetch('/api/projects/' + p.slug + '/pause', { method: 'POST' });
           toast('▮▮ PAUSED ' + p.slug);
         } else if (act === 'resume') {
-          await jsonFetch('/api/projects/' + p.slug + '/resume', { method: 'POST' });
-          toast('▶ RESUMED ' + p.slug);
+          const r = await jsonFetch('/api/projects/' + p.slug + '/resume', { method: 'POST' });
+          if (r.note === 'already complete') {
+            toast('◇ ' + p.slug + ' ALREADY COMPLETE — USE RECRAWL FOR UPDATE', 'warn');
+          } else {
+            toast('▶ RESUMED ' + p.slug + (r.requeued ? (' [+' + r.requeued + ' RETRY]') : ''));
+          }
+          state.liveSlug = p.slug;
+        } else if (act === 'recrawl') {
+          if (!await confirmDialog('RECRAWL ARCHIVE',
+              'Restart crawl for ' + p.slug + '? Saved pages stay on disk and are overwritten as they are re-fetched.')) return;
+          await jsonFetch('/api/projects/' + p.slug + '/recrawl', { method: 'POST' });
+          toast('↻ RECRAWLING ' + p.slug);
           state.liveSlug = p.slug;
         } else if (act === 'stop') {
           if (!await confirmDialog('TERMINATE OPERATION', 'Stop crawl for ' + p.slug + '?')) return;
@@ -490,23 +502,62 @@ function renderRadar() {
   const g = document.getElementById('radar-blips');
   if (!g) return;
   g.innerHTML = '';
+  const SVG_NS = 'http://www.w3.org/2000/svg';
   state.projects.forEach((p, i) => {
     const angle = (i / Math.max(1, state.projects.length)) * Math.PI * 2 + (i * 1.7);
     const radius = 40 + (i % 3) * 20;
     const x = 100 + Math.cos(angle) * radius;
     const y = 100 + Math.sin(angle) * radius;
-    const cls = state.active.includes(p.slug)
-      ? 'radar-blip'
-      : (p.status === 'error' ? 'radar-blip err' : 'radar-blip idle');
-    const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    const isAct = state.active.includes(p.slug);
+    const cls = isAct ? 'radar-blip' : (p.status === 'error' ? 'radar-blip err' : 'radar-blip idle');
+    if (isAct) {
+      const halo = document.createElementNS(SVG_NS, 'circle');
+      halo.setAttribute('cx', x);
+      halo.setAttribute('cy', y);
+      halo.setAttribute('r', 4);
+      halo.setAttribute('class', 'radar-blip__halo');
+      halo.setAttribute('style', 'animation-delay:' + (i * 0.6) + 's');
+      g.appendChild(halo);
+    }
+    const c = document.createElementNS(SVG_NS, 'circle');
     c.setAttribute('cx', x);
     c.setAttribute('cy', y);
-    c.setAttribute('r', state.active.includes(p.slug) ? 4 : 2.5);
+    c.setAttribute('r', isAct ? 4 : 2.5);
     c.setAttribute('class', cls);
     c.setAttribute('style', 'animation-delay:' + (i * 0.4) + 's');
+    c.setAttribute('data-slug', p.slug);
+    // Add a tooltip with the slug + status; clicking selects the thread.
+    const t = document.createElementNS(SVG_NS, 'title');
+    t.textContent = p.slug + ' [' + (isAct ? 'active' : (p.status || 'pending')) + ']';
+    c.appendChild(t);
+    c.addEventListener('click', () => {
+      state.selectedSlug = p.slug;
+      state.liveSlug = p.slug;
+      const sel = $('#live-select');
+      if (sel) sel.value = p.slug;
+      refreshLive();
+      renderThreads();
+      const row = $$('.thread-item').find(li => li.querySelector('.thread-item__name')?.textContent === p.slug);
+      if (row) row.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
     g.appendChild(c);
   });
 }
+
+// ---------------------------------------------------------------------------
+// Parallax: drift backgrounds slightly with the cursor
+// ---------------------------------------------------------------------------
+let _parRAF = 0;
+window.addEventListener('mousemove', e => {
+  if (_parRAF) return;
+  _parRAF = requestAnimationFrame(() => {
+    _parRAF = 0;
+    const mx = (e.clientX / window.innerWidth - 0.5) * 2;   // -1..1
+    const my = (e.clientY / window.innerHeight - 0.5) * 2;
+    document.documentElement.style.setProperty('--mx', mx.toFixed(3));
+    document.documentElement.style.setProperty('--my', my.toFixed(3));
+  });
+});
 
 // ---------------------------------------------------------------------------
 // Polling loop

@@ -317,23 +317,50 @@ NOISE_SELECTORS = [
     ".wikipedia-extract",
     ".wikipedia-attrib",
     ".wikipediaArticle",
+    ".wikipedia",
+    ".from-wikipedia",
     ".cc-attribution",
     ".cc-by-sa",
     ".license",
+    ".license-info",
+    ".license-description",
     ".source",
     ".external-attribution",
     ".attribution",
     ".external-source",
     "[data-source='wikipedia']",
+    "[data-source*='wikipedia']",
+    "[data-source*='wikia']",
     ".mbox-Wikipedia",
-    ".ambox",  # MediaWiki article-message boxes (often link to Wikipedia)
+    ".mbox",            # general "message box"
+    ".ambox",           # MediaWiki article-message boxes (often link to Wikipedia)
     ".tmbox",
     ".cmbox",
-    ".plainlinks",  # bare external URLs presented as plain text
-    ".external",    # external link wrappers
+    ".dmbox",
+    ".fmbox",
+    ".ombox",
+    ".plainlinks",       # bare external URLs presented as plain text
+    ".external",         # external link wrappers
+    "a.external",
+    "a.extiw",           # interwiki external links
+    ".extiw",
     ".reference-text-extra",
     ".cite-web",
-    "cite",  # citation tags often hold external sources
+    ".citation",
+    ".citation-needed",
+    ".reflist",
+    ".references",
+    ".mw-references-wrap",
+    ".mw-references-columns",
+    "ol.references",
+    ".reference",         # footnote markers like [1]
+    "sup.reference",
+    "sup.cite_ref",
+    "[id^='cite_note']",
+    "[id^='cite_ref']",
+    "cite",               # citation tags often hold external sources
+    "[href*='wikipedia.org']",
+    "[href*='creativecommons.org']",
 ]
 
 # Substring markers that indicate a node is just a 3rd-party attribution
@@ -347,8 +374,47 @@ EXTERNAL_BLURB_MARKERS = (
     "content is available under cc",
     "creative commons attribution",
     "cc-by-sa",
+    "cc by-sa",
     "this page uses content from",
     "originally written by contributors at",
+    "the article on wikipedia",
+    "see wikipedia for",
+    "as published on wikipedia",
+    "wikipedia article",
+    "the original wikipedia article",
+    "released under the gnu",
+    "gfdl",
+    "available under the creative commons",
+)
+
+# External hosts whose content / links we never want to retain in the archive.
+# Used as a final scrub when rewriting links: any anchor (or text URL) pointing
+# to one of these hosts is stripped of its href, leaving only plain text.
+EXTERNAL_DENY_HOSTS = (
+    "wikipedia.org",
+    "wikimedia.org",
+    "wiktionary.org",
+    "wikibooks.org",
+    "wikiquote.org",
+    "wikiversity.org",
+    "wikisource.org",
+    "wikinews.org",
+    "wikidata.org",
+    "creativecommons.org",
+    "twitter.com",
+    "x.com",
+    "facebook.com",
+    "instagram.com",
+    "youtube.com",
+    "youtu.be",
+    "tiktok.com",
+    "reddit.com",
+    "amazon.",
+    "imdb.com",
+    "google.com",
+    "google.co",
+    "bing.com",
+    "duckduckgo.com",
 )
 
 # Regex for hashing image URLs to deterministic ids
@@ -715,6 +781,15 @@ class WikiCrawler:
 
     def resume(self) -> None:
         self._pause.clear()
+        # If we were paused, flip the manifest back to running so the UI
+        # progress indicator clears immediately rather than waiting for the
+        # next disk save deep inside the run loop.
+        if self.m.status == "paused":
+            self.m.status = "running"
+            try:
+                save_manifest(self.m)
+            except Exception:
+                pass
 
     # -- logging into manifest ---------------------------------------------
     def _log(self, msg: str) -> None:
@@ -1367,8 +1442,12 @@ class WikiCrawler:
     def _strip_noise(self, content: Tag) -> None:
         # Remove every selector in NOISE_SELECTORS
         for sel in NOISE_SELECTORS:
-            for el in content.select(sel):
-                el.decompose()
+            try:
+                for el in content.select(sel):
+                    el.decompose()
+            except Exception:
+                # Some pseudo-selectors may not parse; skip safely.
+                continue
         # Remove edit-section links
         for el in content.select("a[href*='action=edit']"):
             el.decompose()
@@ -1385,13 +1464,66 @@ class WikiCrawler:
 
         # Strip 3rd-party attribution blurbs (Wikipedia / Creative Commons /
         # "from external source" notes) that Fandom sometimes splices in.
-        for tag_name in ("small", "aside", "blockquote", "div", "p", "section"):
+        for tag_name in ("small", "aside", "blockquote", "div", "p", "section", "li"):
             for el in list(content.find_all(tag_name)):
                 txt = el.get_text(" ", strip=True).lower()
-                if not txt or len(txt) > 800:
+                if not txt or len(txt) > 1200:
                     continue
                 if any(m in txt for m in EXTERNAL_BLURB_MARKERS):
                     el.decompose()
+
+        # Drop any anchor that points to a deny-listed external host. We do
+        # this BEFORE _rewrite_links so the anchors are simply gone (text and
+        # all) rather than collapsed to bare text -- the user explicitly
+        # asked the archive to NOT carry 3rd-party content.
+        for a in list(content.find_all("a", href=True)):
+            href = (a.get("href") or "").strip().lower()
+            try:
+                host = urlparse(href).netloc.lower()
+            except Exception:
+                host = ""
+            if not host:
+                continue
+            if any(h in host for h in EXTERNAL_DENY_HOSTS):
+                # If the anchor wraps an image, keep the image (it's already
+                # been domain-checked elsewhere) but unwrap the link.
+                if a.find("img"):
+                    a.unwrap()
+                else:
+                    a.decompose()
+
+        # Drop entire sections whose heading is "References", "External links",
+        # "See also" (frequently nothing but external URLs to Wikipedia and
+        # other 3rd-party sites). We walk every heading and decompose the
+        # following sibling block until we hit a heading of equal-or-lower
+        # depth.
+        DROP_HEADINGS = (
+            "references", "external links", "see also", "further reading",
+            "notes", "footnotes", "bibliography", "sources", "citations",
+        )
+        for h in list(content.find_all(["h2", "h3"])):
+            heading = h.get_text(" ", strip=True).lower()
+            heading = re.sub(r"\[.*?\]", "", heading).strip()
+            if heading in DROP_HEADINGS:
+                level = int(h.name[1])
+                # Walk following siblings, decomposing them, until next heading
+                # of equal or smaller depth.
+                sib = h.find_next_sibling()
+                h.decompose()
+                while sib is not None:
+                    nxt = sib.find_next_sibling()
+                    if getattr(sib, "name", None) in ("h1", "h2", "h3"):
+                        try:
+                            sib_level = int(sib.name[1])
+                        except (ValueError, TypeError):
+                            sib_level = 99
+                        if sib_level <= level:
+                            break
+                    try:
+                        sib.decompose()
+                    except Exception:
+                        pass
+                    sib = nxt
 
     def _discover_links(self, soup: BeautifulSoup, content: Tag) -> list[str]:
         out: list[str] = []
@@ -1652,9 +1784,32 @@ PAGE_TEMPLATE = """\
       <stop offset="0%" stop-color="rgba(255,140,40,0.06)"/>
       <stop offset="100%" stop-color="rgba(0,0,0,0)"/>
     </radialGradient>
+    <pattern id="wsHex" x="0" y="0" width="60" height="69.3" patternUnits="userSpaceOnUse">
+      <polygon points="30,2 58,18 58,52 30,68 2,52 2,18"
+               fill="none" stroke="rgba(0,212,255,0.07)" stroke-width="0.6"/>
+    </pattern>
   </defs>
   <rect width="1200" height="800" fill="url(#wsOrgA)"/>
   <rect width="1200" height="800" fill="url(#wsOrgB)"/>
+  <rect width="1200" height="800" fill="url(#wsHex)" opacity="0.55"/>
+</svg>
+<svg class="ws-hud-scope" viewBox="0 0 120 120" aria-hidden="true">
+  <g class="ws-hud-scope__outer">
+    <circle cx="60" cy="60" r="55" fill="none" stroke="rgba(0,212,255,0.35)" stroke-width="0.8" stroke-dasharray="3 4"/>
+  </g>
+  <g class="ws-hud-scope__mid">
+    <circle cx="60" cy="60" r="40" fill="none" stroke="rgba(255,140,40,0.5)" stroke-width="0.8" stroke-dasharray="10 4"/>
+    <polygon points="60,16 66,26 54,26" fill="rgba(255,140,40,0.85)"/>
+  </g>
+  <g class="ws-hud-scope__inner">
+    <circle cx="60" cy="60" r="24" fill="none" stroke="rgba(0,255,208,0.55)" stroke-width="0.8"/>
+    <circle cx="60" cy="34" r="2.4" fill="rgba(0,255,208,0.85)"/>
+  </g>
+  <line x1="2" y1="60" x2="22" y2="60" stroke="rgba(0,212,255,0.55)" stroke-width="0.6"/>
+  <line x1="98" y1="60" x2="118" y2="60" stroke="rgba(0,212,255,0.55)" stroke-width="0.6"/>
+  <line x1="60" y1="2" x2="60" y2="22" stroke="rgba(0,212,255,0.55)" stroke-width="0.6"/>
+  <line x1="60" y1="98" x2="60" y2="118" stroke="rgba(0,212,255,0.55)" stroke-width="0.6"/>
+  <circle cx="60" cy="60" r="2" fill="rgba(0,255,208,0.9)"/>
 </svg>
 <div class="ws-frame">
   <header class="ws-frame__header">
@@ -1942,9 +2097,30 @@ def api_start():
             existing.seen = []
             existing.failed = []
             existing.stats = asdict(CrawlerStats())
+        else:
+            # Re-queue any URLs that previously failed so the retry budget
+            # isn't lost across server restarts.
+            for f in list(existing.failed or []):
+                u = f.get("url") if isinstance(f, dict) else None
+                if u and u not in existing.queue and u in existing.seen:
+                    try:
+                        existing.seen.remove(u)
+                    except ValueError:
+                        pass
+                if u and u not in existing.queue:
+                    existing.queue.append(u)
+            existing.failed = []
         if not existing.queue:
-            existing.queue = [existing.start_url]
-        ok = STATE.start(existing, options)
+            # Completed -> nothing left to do unless seed URL hasn't been seen
+            # (which can happen if the user wiped pages on disk).
+            if existing.start_url not in existing.seen:
+                existing.queue = [existing.start_url]
+        # Preserve manifest options when caller didn't supply any -- otherwise
+        # a "RESUME" with an empty body would silently reset the dive params.
+        merged_options = dict(existing.options or {})
+        if options:
+            merged_options.update(options)
+        ok = STATE.start(existing, merged_options)
         if not ok:
             return json_error("project already running", 409)
         return jsonify({"ok": True, "slug": slug, "resumed": True})
@@ -1983,21 +2159,77 @@ def api_pause(slug):
 
 @app.route("/api/projects/<slug>/resume", methods=["POST"])
 def api_resume(slug):
+    """Resume a crawl. Three cases:
+
+    1. Crawler thread is alive (paused by user): just lift the pause flag.
+    2. Crawler thread is gone but queue has work: spawn a new thread, keep
+       all manifest state (seen, options, stats) intact.
+    3. Crawler completed and queue is empty: re-queue any failed URLs so the
+       retry budget survives a server restart, then spawn a new thread. If
+       there is nothing to do, return success without spinning up a thread
+       so the UI doesn't show a spurious 'completed -> running -> completed'
+       flash.
+    """
     m = load_manifest(slug)
     if m is None:
         return json_error("project not found", 404)
     if STATE.is_active(slug):
-        # Just lift the pause flag
         with STATE.lock:
             STATE.active[slug][0].resume()
-        return jsonify({"ok": True})
+        # Make sure the manifest reflects the lifted pause too.
+        if m.status == "paused":
+            m.status = "running"
+            save_manifest(m)
+        return jsonify({"ok": True, "resumed": True})
+
+    # Re-queue failed URLs (let the user retry without losing the retry
+    # budget). Drop them from `seen` first so they aren't skipped again.
+    requeued = 0
+    for f in list(m.failed or []):
+        u = f.get("url") if isinstance(f, dict) else None
+        if not u:
+            continue
+        try:
+            m.seen.remove(u)
+        except ValueError:
+            pass
+        if u not in m.queue:
+            m.queue.append(u)
+            requeued += 1
+    m.failed = []
+
     if not m.queue:
-        # Re-queue start URL if nothing to do
-        m.queue = [m.start_url]
+        # Already complete and nothing failed -- don't spin up a no-op thread
+        m.status = "completed"
         save_manifest(m)
+        return jsonify({"ok": True, "resumed": False, "note": "already complete"})
+
+    save_manifest(m)
     ok = STATE.start(m, m.options or {})
     if not ok:
         return json_error("could not resume", 500)
+    return jsonify({"ok": True, "resumed": True, "requeued": requeued})
+
+
+@app.route("/api/projects/<slug>/recrawl", methods=["POST"])
+def api_recrawl(slug):
+    """Wipe seen/failed/stats but keep saved pages -- useful for picking up
+    new content on a wiki you've already mirrored. Always re-seeds via the
+    MediaWiki API path the next run starts."""
+    m = load_manifest(slug)
+    if m is None:
+        return json_error("project not found", 404)
+    if STATE.is_active(slug):
+        return json_error("stop the crawler before recrawling", 409)
+    m.queue = [m.start_url]
+    m.seen = []
+    m.failed = []
+    m.stats = asdict(CrawlerStats())
+    m.status = "pending"
+    save_manifest(m)
+    ok = STATE.start(m, m.options or {})
+    if not ok:
+        return json_error("could not start recrawl", 500)
     return jsonify({"ok": True})
 
 
@@ -2262,20 +2494,30 @@ def _render_archive_gallery(slug: str) -> Response:
             const fig = document.createElement('figure');
             fig.className = 'ws-gallery__cell';
             fig.tabIndex = 0;
+            // stagger fade-in (capped so huge archives don't take ages)
+            fig.style.setProperty('--d', String(Math.min(n, 80)));
             const img = document.createElement('img');
             img.loading = 'lazy';
             img.src = '/archive/' + slug + '/blob/' + it.hash;
             img.alt = it.hash;
+            img.addEventListener('error', () => {
+              fig.classList.add('is-bad');
+              img.alt = '[unavailable]';
+            });
             const cap = document.createElement('figcaption');
             cap.innerHTML = '<span class="hash">' + it.hash.slice(0,10) + '</span>'
                           + '<span class="mime">' + it.ct + '</span>'
                           + '<span class="size">' + fmt(it.size) + '</span>';
             fig.appendChild(img);
             fig.appendChild(cap);
-            fig.addEventListener('click', () => {
+            const open = () => {
               lbImg.src = img.src;
               lbCap.textContent = it.hash + ' · ' + it.ct + ' · ' + fmt(it.size);
               lb.hidden = false;
+            };
+            fig.addEventListener('click', open);
+            fig.addEventListener('keydown', (ev) => {
+              if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); open(); }
             });
             grid.appendChild(fig);
             n++;
