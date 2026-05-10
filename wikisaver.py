@@ -105,9 +105,10 @@ logging.getLogger("urllib3").setLevel(logging.WARNING)
 DEFAULT_CONFIG: dict[str, Any] = {
     "branding": {
         "header_title": "SECTION 9 // PUBLIC SECURITY ARCHIVE",
-        "header_subtitle": "OFFLINE INTEL // RESTRICTED ACCESS",
-        "footer_text": "Archived by WikiSaver \u2022 Ghost-in-the-Shell themed",
+        "header_subtitle": "OFFLINE INTEL DOSSIER // RESTRICTED ACCESS",
+        "footer_text": "ARCHIVED BY WIKISAVER \u2014 STAND-ALONE COMPLEX TERMINAL",
         "accent_color": "#00d4ff",
+        "accent_warm": "#ff8c28",
     },
     "crawler": {
         "delay_seconds": 1.5,
@@ -309,7 +310,46 @@ NOISE_SELECTORS = [
     "#mixed-content-footer",
     ".article-categories",
     ".license-description",
+    # --- 3rd-party / external content blocks (Wikipedia attributions etc.) -
+    # Fandom routinely embeds Wikipedia blurbs at the top of articles, plus
+    # Creative Commons / external-source attribution boxes. Strip them.
+    ".wikipedia-text",
+    ".wikipedia-extract",
+    ".wikipedia-attrib",
+    ".wikipediaArticle",
+    ".cc-attribution",
+    ".cc-by-sa",
+    ".license",
+    ".source",
+    ".external-attribution",
+    ".attribution",
+    ".external-source",
+    "[data-source='wikipedia']",
+    ".mbox-Wikipedia",
+    ".ambox",  # MediaWiki article-message boxes (often link to Wikipedia)
+    ".tmbox",
+    ".cmbox",
+    ".plainlinks",  # bare external URLs presented as plain text
+    ".external",    # external link wrappers
+    ".reference-text-extra",
+    ".cite-web",
+    "cite",  # citation tags often hold external sources
 ]
+
+# Substring markers that indicate a node is just a 3rd-party attribution
+# blurb. We check the lowercased plain text of small/aside/blockquote nodes
+# and prune the entire node if it matches. Conservative -- only fires on
+# clearly-attribution wording.
+EXTERNAL_BLURB_MARKERS = (
+    "from wikipedia",
+    "wikipedia, the free encyclopedia",
+    "this article uses material from",
+    "content is available under cc",
+    "creative commons attribution",
+    "cc-by-sa",
+    "this page uses content from",
+    "originally written by contributors at",
+)
 
 # Regex for hashing image URLs to deterministic ids
 IMG_ID_RE = re.compile(r"[^a-zA-Z0-9]+")
@@ -1343,6 +1383,16 @@ class WikiCrawler:
         for c in content.find_all(string=lambda t: isinstance(t, Comment)):
             c.extract()
 
+        # Strip 3rd-party attribution blurbs (Wikipedia / Creative Commons /
+        # "from external source" notes) that Fandom sometimes splices in.
+        for tag_name in ("small", "aside", "blockquote", "div", "p", "section"):
+            for el in list(content.find_all(tag_name)):
+                txt = el.get_text(" ", strip=True).lower()
+                if not txt or len(txt) > 800:
+                    continue
+                if any(m in txt for m in EXTERNAL_BLURB_MARKERS):
+                    el.decompose()
+
     def _discover_links(self, soup: BeautifulSoup, content: Tag) -> list[str]:
         out: list[str] = []
         # Look both in main content AND in side navigation / infoboxes / TOC
@@ -1419,6 +1469,25 @@ class WikiCrawler:
             # Sanity check: must be http(s) and end in something image-shaped
             # (allow .png/.jpg/.jpeg/.gif/.webp/.svg, optionally with a query)
             if not full.lower().startswith(("http://", "https://")):
+                img.decompose()
+                continue
+            # Skip 3rd-party / external images. Only fetch from the wiki's
+            # own host (and standard Fandom CDN family). This prevents the
+            # archive from caching content from unrelated domains.
+            try:
+                img_host = urlparse(full).netloc.lower()
+                base_host = urlparse(self.m.base_url).netloc.lower()
+            except Exception:
+                img.decompose()
+                continue
+            allowed = (
+                img_host == base_host
+                or img_host.endswith(".fandom.com")
+                or img_host.endswith(".wikia.com")
+                or img_host.endswith(".wikia.nocookie.net")
+                or img_host.endswith(".nocookie.net")
+            )
+            if not allowed:
                 img.decompose()
                 continue
             blob_id = self._download_image(full)
@@ -1500,10 +1569,15 @@ class WikiCrawler:
             return None
 
     def _rewrite_links(self, content: Tag) -> None:
+        """Rewrite anchors. Internal wiki links -> local viewer. External
+        anchors are flattened to plain text (the external address is dropped
+        entirely so the archive cannot be used to fingerprint or reach 3rd
+        parties)."""
         slug = self.m.project_slug
         for a in content.find_all("a", href=True):
             href = a["href"]
             if href.startswith("#"):
+                # Same-page anchor: keep as-is (TOC etc.)
                 continue
             full = urljoin(self.m.base_url, href)
             title = url_to_article_title(full, self.m.base_url)
@@ -1511,16 +1585,45 @@ class WikiCrawler:
                 # Internal article link -> point to local viewer
                 a["href"] = f"/archive/{slug}/page/{quote(safe_filename(title))}"
                 a["data-internal"] = "1"
+                # Drop attributes that would otherwise leak the source URL
+                for k in ("title",):
+                    if k in a.attrs and a.attrs[k].startswith(("http://", "https://")):
+                        del a.attrs[k]
             else:
-                # External link: keep, mark, open in new tab
-                if full.startswith(("http://", "https://")):
-                    a["href"] = full
-                    a["target"] = "_blank"
-                    a["rel"] = "noopener noreferrer"
-                    a["data-external"] = "1"
+                # NOT an internal wiki link -> we never persist external
+                # addresses. Replace the anchor with its visible text only.
+                txt = a.get_text(" ", strip=True)
+                if txt:
+                    a.replace_with(NavigableString(txt))
                 else:
-                    # Relative non-wiki link: drop
-                    a.unwrap()
+                    a.decompose()
+
+        # Also scrub any literal external URLs that survive in plain text.
+        # We only rewrite obvious "http(s)://..." substrings, and only when
+        # they don't match the wiki's own base domain.
+        try:
+            base_host = urlparse(self.m.base_url).netloc.lower()
+        except Exception:
+            base_host = ""
+        url_re = re.compile(r"https?://[^\s<>\"'()]+", re.IGNORECASE)
+
+        def _scrub(text: str) -> str:
+            def _sub(m):
+                u = m.group(0)
+                try:
+                    h = urlparse(u).netloc.lower()
+                except Exception:
+                    h = ""
+                if base_host and h.endswith(base_host):
+                    return u  # internal address, leave it
+                return "[external]"
+            return url_re.sub(_sub, text)
+
+        for txt in list(content.find_all(string=True)):
+            if isinstance(txt, NavigableString) and url_re.search(str(txt)):
+                new = _scrub(str(txt))
+                if new != str(txt):
+                    txt.replace_with(NavigableString(new))
 
 
 # ============================================================================
@@ -1537,6 +1640,22 @@ PAGE_TEMPLATE = """\
   <link rel="stylesheet" href="/archive/{slug}/static/viewer.css">
 </head>
 <body class="ws-viewer">
+<div class="ws-paper-noise" aria-hidden="true"></div>
+<div class="ws-paper-holes" aria-hidden="true"></div>
+<svg class="ws-organic" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <defs>
+    <radialGradient id="wsOrgA" cx="20%" cy="30%" r="60%">
+      <stop offset="0%" stop-color="rgba(0,212,255,0.08)"/>
+      <stop offset="100%" stop-color="rgba(0,0,0,0)"/>
+    </radialGradient>
+    <radialGradient id="wsOrgB" cx="80%" cy="80%" r="55%">
+      <stop offset="0%" stop-color="rgba(255,140,40,0.06)"/>
+      <stop offset="100%" stop-color="rgba(0,0,0,0)"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="800" fill="url(#wsOrgA)"/>
+  <rect width="1200" height="800" fill="url(#wsOrgB)"/>
+</svg>
 <div class="ws-frame">
   <header class="ws-frame__header">
     <div class="ws-brand">
@@ -1544,11 +1663,16 @@ PAGE_TEMPLATE = """\
       <span class="ws-brand__title">{header_title}</span>
       <span class="ws-brand__sub">{header_subtitle}</span>
     </div>
+    <div class="ws-stamp">
+      <span class="ws-stamp__row">PRODUCT CODE \u25B8 <b>{slug_upper}/01</b></span>
+      <span class="ws-stamp__row">SECTION 9 \u00B7 OFFLINE INTEL DOSSIER</span>
+    </div>
     <nav class="ws-frame__nav">
-      <a href="/archive/{slug}/">\u25B8 INDEX</a>
-      <a href="/archive/{slug}/search">\u25B8 SEARCH</a>
-      <a href="/archive/{slug}/categories">\u25B8 CATEGORIES</a>
-      <a href="/">\u25B8 TERMINAL</a>
+      <a href="/archive/{slug}/" data-tab="index">\u25B8 INDEX</a>
+      <a href="/archive/{slug}/search" data-tab="search">\u25B8 SEARCH</a>
+      <a href="/archive/{slug}/categories" data-tab="categories">\u25B8 CATEGORIES</a>
+      <a href="/archive/{slug}/gallery" data-tab="gallery">\u25B8 GALLERY</a>
+      <a href="/" data-tab="terminal">\u25B8 TERMINAL</a>
     </nav>
   </header>
   <div class="ws-frame__body">
@@ -1556,7 +1680,9 @@ PAGE_TEMPLATE = """\
     <main class="ws-main">
       <h1 class="ws-page-title">{display_title}</h1>
       <div class="ws-article-source">
-        TARGET // <a href="{source_url}" target="_blank" rel="noopener noreferrer">{source_url}</a>
+        DESIGNATION \u25B8 <span class="ws-article-source__id">{article_id}</span>
+        <span class="ws-article-source__sep">//</span>
+        ARCHIVE \u25B8 <span class="ws-article-source__id">{wiki_title}</span>
       </div>
       <article class="ws-content">
         {content}
@@ -1582,15 +1708,19 @@ def render_page_html(
     cfg: dict[str, Any],
 ) -> str:
     branding = cfg.get("branding", {})
+    # `base_url` retained as a parameter so callers don't need updating; we
+    # intentionally do not surface it in the rendered output anymore.
+    _ = base_url
     return PAGE_TEMPLATE.format(
         display_title=html_escape(display_title),
         wiki_title=html_escape(wiki_title),
         slug=project_slug,
+        slug_upper=html_escape(project_slug.upper()),
+        article_id=html_escape(article_title.replace("_", " ")),
         header_title=html_escape(branding.get("header_title", "")),
         header_subtitle=html_escape(branding.get("header_subtitle", "")),
         footer_text=html_escape(branding.get("footer_text", "")),
         content=content_html,
-        source_url=html_escape(f"{base_url}/wiki/{article_title}"),
     )
 
 
@@ -1938,6 +2068,36 @@ def archive_categories(slug):
     return _render_archive_categories(slug)
 
 
+@app.route("/archive/<slug>/gallery")
+def archive_gallery(slug):
+    return _render_archive_gallery(slug)
+
+
+@app.route("/archive/<slug>/api/gallery")
+def archive_api_gallery(slug):
+    """Return JSON list of all images currently saved in this archive's
+    SQLite store. Each entry includes the hash (used as the blob URL),
+    the byte-size, and the content-type."""
+    p = db_path(slug)
+    if not p.exists():
+        return jsonify([])
+    db = open_db(p)
+    rows = db.execute(
+        "SELECT hash, content_type, size, created_at "
+        "FROM images ORDER BY created_at DESC"
+    ).fetchall()
+    db.close()
+    return jsonify([
+        {
+            "hash": r[0],
+            "ct": r[1] or "image/*",
+            "size": int(r[2] or 0),
+            "ts": r[3] or "",
+        }
+        for r in rows
+    ])
+
+
 @app.route("/archive/<slug>/api/index")
 def archive_api_index(slug):
     p = project_dir(slug) / "index.json"
@@ -1955,15 +2115,17 @@ def archive_api_index(slug):
 def _archive_frame(slug: str, body: str, page_title: str = "Archive") -> str:
     cfg = STATE.cfg
     branding = cfg["branding"]
+    m = load_manifest(slug)
     return PAGE_TEMPLATE.format(
         display_title=html_escape(page_title),
-        wiki_title=html_escape(load_manifest(slug).wiki_title if load_manifest(slug) else slug),
+        wiki_title=html_escape(m.wiki_title if m else slug),
         slug=slug,
+        slug_upper=html_escape(slug.upper()),
+        article_id=html_escape(page_title),
         header_title=html_escape(branding["header_title"]),
         header_subtitle=html_escape(branding["header_subtitle"]),
         footer_text=html_escape(branding["footer_text"]),
         content=body,
-        source_url=html_escape(load_manifest(slug).base_url if load_manifest(slug) else ""),
     )
 
 
@@ -2055,6 +2217,82 @@ def _render_archive_search(slug: str) -> Response:
     </script>
     """ % (slug,)
     return Response(_archive_frame(slug, body, "Search"), mimetype="text/html")
+
+
+def _render_archive_gallery(slug: str) -> Response:
+    body = """
+    <h2 class="ws-gallery__title">VISUAL DOSSIER</h2>
+    <p class="ws-lead">// ALL ARCHIVED OPTICAL DATA // CACHED LOCAL BLOB STORE //</p>
+    <div class="ws-gallery__bar">
+      <input id="ws-gallery-filter" type="search" placeholder="// filter by hash / mime / size" autocomplete="off">
+      <span class="ws-gallery__count" id="ws-gallery-count">--</span>
+    </div>
+    <div id="ws-gallery-grid" class="ws-gallery"></div>
+    <div id="ws-gallery-lightbox" class="ws-lightbox" hidden>
+      <button class="ws-lightbox__close" id="ws-lightbox-close" aria-label="close">[ X ]</button>
+      <figure>
+        <img id="ws-lightbox-img" alt="">
+        <figcaption id="ws-lightbox-cap"></figcaption>
+      </figure>
+    </div>
+    <script>
+      (async () => {
+        const slug = %r;
+        const r = await fetch('/archive/' + slug + '/api/gallery');
+        const items = await r.json();
+        const grid = document.getElementById('ws-gallery-grid');
+        const filter = document.getElementById('ws-gallery-filter');
+        const counter = document.getElementById('ws-gallery-count');
+        const lb = document.getElementById('ws-gallery-lightbox');
+        const lbImg = document.getElementById('ws-lightbox-img');
+        const lbCap = document.getElementById('ws-lightbox-cap');
+        const lbClose = document.getElementById('ws-lightbox-close');
+        function fmt(b) {
+          if (b < 1024) return b + ' B';
+          if (b < 1024*1024) return (b/1024).toFixed(1) + ' KB';
+          return (b/1024/1024).toFixed(2) + ' MB';
+        }
+        function render(q) {
+          q = (q||'').toLowerCase().trim();
+          grid.innerHTML = '';
+          let n = 0;
+          for (const it of items) {
+            const hay = (it.hash + ' ' + it.ct + ' ' + fmt(it.size)).toLowerCase();
+            if (q && hay.indexOf(q) === -1) continue;
+            const fig = document.createElement('figure');
+            fig.className = 'ws-gallery__cell';
+            fig.tabIndex = 0;
+            const img = document.createElement('img');
+            img.loading = 'lazy';
+            img.src = '/archive/' + slug + '/blob/' + it.hash;
+            img.alt = it.hash;
+            const cap = document.createElement('figcaption');
+            cap.innerHTML = '<span class="hash">' + it.hash.slice(0,10) + '</span>'
+                          + '<span class="mime">' + it.ct + '</span>'
+                          + '<span class="size">' + fmt(it.size) + '</span>';
+            fig.appendChild(img);
+            fig.appendChild(cap);
+            fig.addEventListener('click', () => {
+              lbImg.src = img.src;
+              lbCap.textContent = it.hash + ' · ' + it.ct + ' · ' + fmt(it.size);
+              lb.hidden = false;
+            });
+            grid.appendChild(fig);
+            n++;
+          }
+          counter.textContent = String(n).padStart(4,'0') + '/' + String(items.length).padStart(4,'0');
+          if (!n) grid.innerHTML = '<p class="ws-empty">// NO OPTICAL DATA //</p>';
+        }
+        function close() { lb.hidden = true; lbImg.src = ''; }
+        lbClose.addEventListener('click', close);
+        lb.addEventListener('click', e => { if (e.target === lb) close(); });
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+        filter.addEventListener('input', e => render(e.target.value));
+        render('');
+      })();
+    </script>
+    """ % (slug,)
+    return Response(_archive_frame(slug, body, "Gallery"), mimetype="text/html")
 
 
 def _render_archive_categories(slug: str) -> Response:

@@ -22,8 +22,23 @@
   const SLUG = detectSlug();
   if (!SLUG) return;
 
+  // ----- mark the active nav tab so users see where they are -----
+  (function highlightActiveTab() {
+    const path = window.location.pathname;
+    const m = path.match(/^\/archive\/[^\/]+\/?(\w*)/);
+    let tab = m ? m[1] : '';
+    if (!tab || tab === 'index') tab = 'index';
+    if (path.indexOf('/page/') !== -1) tab = 'index';
+    document.querySelectorAll('.ws-frame__nav a[data-tab]').forEach(function (a) {
+      if (a.dataset.tab === tab) a.classList.add('is-active');
+    });
+  })();
+
   const sideEl = document.getElementById('ws-side');
   if (!sideEl) return;
+
+  // The Gallery page renders its own grid + lightbox in the main column;
+  // we still keep the sidebar populated so navigation feels consistent.
 
   const currentFile = detectCurrentFile();
 
